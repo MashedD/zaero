@@ -8,6 +8,63 @@
 
 #include "header/local.h"
 
+/* Q2PRO and the re-release use temp entity 128 for damage dealt.
+ * Keep this transient state out of the campaign savegame structures. */
+#define TE_DAMAGE_DEALT 128
+static int hit_damage[MAX_CLIENTS];
+
+void
+G_ClearHitMarkers(void)
+{
+	memset(hit_damage, 0, sizeof(hit_damage));
+}
+
+void
+G_SendHitMarker(edict_t *ent)
+{
+	int index = ent - g_edicts - 1;
+	if (index < 0 || index >= game.maxclients)
+	{
+		return;
+	}
+
+	int damage = hit_damage[index];
+	hit_damage[index] = 0;
+
+	/* Older clients cannot parse this temp entity. */
+	if (damage <= 0 ||
+		atoi(Info_ValueForKey(ent->client->pers.userinfo, "cl_hit_markers")) <= 0)
+	{
+		return;
+	}
+
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_DAMAGE_DEALT);
+	gi.WriteShort(damage);
+	gi.unicast(ent, false);
+}
+
+static void
+G_AccumulateHitMarker(edict_t *attacker, edict_t *target, int damage)
+{
+	if (!attacker || !attacker->client || attacker == target ||
+		target->health <= 0 || damage <= 0 ||
+		(!(target->svflags & SVF_MONSTER) && !target->client))
+	{
+		return;
+	}
+
+	int index = attacker - g_edicts - 1;
+	if (index < 0 || index >= game.maxclients)
+	{
+		return;
+	}
+
+	int remaining = 32767 - hit_damage[index];
+	hit_damage[index] += damage < remaining ? damage : remaining;
+}
+
+
 /*
  * Returns true if the inflictor can directly damage the
  * target. Used for explosions and melee attacks.
@@ -669,6 +726,7 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 
 
 		if (targ->takedamage != DAMAGE_IMMORTAL)
+			G_AccumulateHitMarker(attacker, targ, take);
 			targ->health = targ->health - take;
 
 		// kill the entity

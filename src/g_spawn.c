@@ -596,6 +596,7 @@ void SpawnEntities (const char *mapname, char *entities, const char *spawnpoint)
 
 	SaveClientData ();
 
+	G_ClearHitMarkers();
 	gi.FreeTags (TAG_LEVEL);
 
 	memset (&level, 0, sizeof(level));
